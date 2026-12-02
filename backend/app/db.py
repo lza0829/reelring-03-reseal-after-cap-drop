@@ -50,7 +50,10 @@ def init_schema(conn: sqlite3.Connection) -> None:
           frames INTEGER NOT NULL DEFAULT 0,
           index_state TEXT NOT NULL,
           opened_at TEXT,
-          sealed_at TEXT
+          sealed_at TEXT,
+          frames_target INTEGER,
+          split_from_sealed INTEGER NOT NULL DEFAULT 0,
+          split_sealed_at TEXT
         );
         CREATE TABLE IF NOT EXISTS index_lines (
           id INTEGER PRIMARY KEY,
@@ -68,7 +71,39 @@ def init_schema(conn: sqlite3.Connection) -> None:
         CREATE TABLE IF NOT EXISTS ring_rules (
           id INTEGER PRIMARY KEY,
           frames_per_seg INTEGER NOT NULL,
-          full_policy TEXT NOT NULL
+          full_policy TEXT NOT NULL,
+          sealed_policy TEXT NOT NULL DEFAULT '只约束新段'
         );
         """
     )
+    _migrate(conn)
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Bring older databases up to the current schema without touching data."""
+    seg_cols = {r["name"] for r in conn.execute("PRAGMA table_info(segments)").fetchall()}
+    for name, ddl in (
+        ("frames_target", "INTEGER"),
+        ("split_from_sealed", "INTEGER NOT NULL DEFAULT 0"),
+        ("split_sealed_at", "TEXT"),
+    ):
+        if name not in seg_cols:
+            conn.execute(f"ALTER TABLE segments ADD COLUMN {name} {ddl}")
+
+    rule_cols = {r["name"] for r in conn.execute("PRAGMA table_info(ring_rules)").fetchall()}
+    if "sealed_policy" not in rule_cols:
+        conn.execute(
+            "ALTER TABLE ring_rules ADD COLUMN sealed_policy TEXT NOT NULL DEFAULT '只约束新段'"
+        )
+
+    # A sealed segment was written against the frame count it was sealed at;
+    # a still-open one keeps the rule that was in force when it was opened.
+    conn.execute(
+        """UPDATE segments
+           SET frames_target = CASE
+                 WHEN state = '已封口' THEN frames
+                 ELSE (SELECT frames_per_seg FROM ring_rules WHERE id=1)
+               END
+           WHERE frames_target IS NULL"""
+    )
+    conn.commit()

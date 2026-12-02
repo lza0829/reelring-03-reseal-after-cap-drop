@@ -173,6 +173,14 @@ th { color: var(--muted); font-weight: 700; }
   border-radius: 4px;
   padding: 0.15rem 0.2rem;
 }
+.slot-chip.slot-split {
+  border-color: var(--magenta);
+  border-style: dashed;
+}
+.sheet h3 {
+  margin: 1rem 0 0.4rem;
+  font-size: 0.98rem;
+}
 .tag {
   display: inline-block;
   padding: 0.05rem 0.35rem;
